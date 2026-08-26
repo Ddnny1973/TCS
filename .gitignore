@@ -1,0 +1,18 @@
+﻿# Sistema
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Temporal
+Temporal/
+temp/
