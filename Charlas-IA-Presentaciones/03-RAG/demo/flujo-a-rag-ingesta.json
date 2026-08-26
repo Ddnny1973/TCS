@@ -1,0 +1,209 @@
+{
+  "name": "RAG — Flujo A: Ingesta de Documentos",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 📦 FASE DE INGESTA (offline)\nEjecuta una vez por documento o cuando el contenido cambia.\n\n**Pasos:** Formulario → Chunking → Embedding → pgvector",
+        "height": 100,
+        "width": 1560,
+        "color": 4
+      },
+      "id": "sticky-ingesta",
+      "name": "Sticky Note — Fase Ingesta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 160]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 1–2**\nData Source + Loader\nEl usuario sube texto plano.\nEn producción: PDF, MD, API.",
+        "height": 140,
+        "width": 200,
+        "color": 6
+      },
+      "id": "sticky-1",
+      "name": "Sticky 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [220, 280]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 3**\nText Splitter\n400 chars / chunk\n80 chars de overlap",
+        "height": 140,
+        "width": 180,
+        "color": 6
+      },
+      "id": "sticky-2",
+      "name": "Sticky 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [460, 280]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 4**\nEmbedding Model\ndistiluse-base-multilingual\n512 dimensiones — local",
+        "height": 140,
+        "width": 180,
+        "color": 6
+      },
+      "id": "sticky-3",
+      "name": "Sticky 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [700, 280]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 5**\nVector Store\nINSERT en pgvector\ncontent + embedding + metadata",
+        "height": 140,
+        "width": 180,
+        "color": 6
+      },
+      "id": "sticky-4",
+      "name": "Sticky 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1140, 280]
+    },
+    {
+      "parameters": {
+        "formTitle": "RAG — Ingresar Documento",
+        "formDescription": "Pega el texto del documento. Será dividido en chunks, vectorizado e indexado en pgvector.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Fuente",
+              "placeholder": "ej: arkia-vision.md",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Contenido",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-form-ingesta",
+      "name": "📄 Formulario: Subir Documento",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2,
+      "position": [240, 460],
+      "webhookId": "rag-ingesta-001"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── PASO 3: Text Splitter con Overlap ──────────────────────\n// Divide el texto en chunks con solapamiento para no perder\n// contexto en las fronteras entre fragmentos.\n\nconst texto  = $input.first().json['Contenido'];\nconst fuente = $input.first().json['Fuente'];\n\nconst CHUNK_SIZE = 400;  // ~80-100 palabras en español\nconst OVERLAP    = 80;   // 20% de solapamiento\n\nconst chunks = [];\nlet i = 0, idx = 0;\n\nwhile (i < texto.length) {\n  const chunk = texto.slice(i, i + CHUNK_SIZE).trim();\n  if (chunk.length > 20) {\n    chunks.push({\n      text:         chunk,\n      source:       fuente,\n      chunk_index:  idx,\n      char_start:   i,\n      char_end:     Math.min(i + CHUNK_SIZE, texto.length)\n    });\n    idx++;\n  }\n  i += CHUNK_SIZE - OVERLAP;\n}\n\nconsole.log(`✂️ ${chunks.length} chunks de \"${fuente}\" (CHUNK=${CHUNK_SIZE}, OVERLAP=${OVERLAP})`);\nreturn chunks.map(c => ({ json: c }));"
+      },
+      "id": "node-chunking",
+      "name": "✂️ Chunking con Overlap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 460]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ocr:5000/embed",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-embed",
+      "name": "🔢 Embedding (distiluse local)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 460]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Recuperar metadata del chunk original (item pairing)\nconst chunkData  = $('✂️ Chunking con Overlap').item.json;\nconst embedding  = $json.embedding;   // array de 512 floats\n\nreturn [{\n  json: {\n    text:          chunkData.text,\n    source:        chunkData.source,\n    chunk_index:   chunkData.chunk_index,\n    char_start:    chunkData.char_start,\n    char_end:      chunkData.char_end,\n    embedding_str: JSON.stringify(embedding),  // '[0.21, -0.45, ...]'\n    dims:          $json.dimensions\n  }\n}];"
+      },
+      "id": "node-merge",
+      "name": "🔗 Combinar Chunk + Vector",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 460]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO rag_documents (content, embedding, source, chunk_index)\nVALUES ($1, $2::vector, $3, $4)\nRETURNING id, source, chunk_index;",
+        "additionalFields": {
+          "queryParams": "={{ [$json.text, $json.embedding_str, $json.source, $json.chunk_index] }}"
+        }
+      },
+      "id": "node-pgvector-insert",
+      "name": "🗄️ INSERT en pgvector",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1200, 460],
+      "credentials": {
+        "postgres": {
+          "id": "pgvector-credential",
+          "name": "pgvectordb"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Agregar todos los chunks insertados en un resumen final\nconst items  = $input.all();\nconst fuente = items[0]?.json?.source ?? 'desconocido';\nconst ids    = items.map(i => i.json.id);\n\nreturn [{\n  json: {\n    status:  'ok',\n    mensaje: `✅ ${items.length} chunks indexados de \"${fuente}\"`,\n    fuente,\n    total_chunks: items.length,\n    ids\n  }\n}];"
+      },
+      "id": "node-summary",
+      "name": "📊 Resumen de Ingesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 460]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "node-respond-ingesta",
+      "name": "✅ Respuesta",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1660, 460]
+    }
+  ],
+  "connections": {
+    "📄 Formulario: Subir Documento": {
+      "main": [[{"node": "✂️ Chunking con Overlap", "type": "main", "index": 0}]]
+    },
+    "✂️ Chunking con Overlap": {
+      "main": [[{"node": "🔢 Embedding (distiluse local)", "type": "main", "index": 0}]]
+    },
+    "🔢 Embedding (distiluse local)": {
+      "main": [[{"node": "🔗 Combinar Chunk + Vector", "type": "main", "index": 0}]]
+    },
+    "🔗 Combinar Chunk + Vector": {
+      "main": [[{"node": "🗄️ INSERT en pgvector", "type": "main", "index": 0}]]
+    },
+    "🗄️ INSERT en pgvector": {
+      "main": [[{"node": "📊 Resumen de Ingesta", "type": "main", "index": 0}]]
+    },
+    "📊 Resumen de Ingesta": {
+      "main": [[{"node": "✅ Respuesta", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateId": "rag-ingesta-v1",
+    "instanceId": "tcs-rag-demo"
+  }
+}
