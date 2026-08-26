@@ -45,7 +45,7 @@ Subdirectorio: `Charlas-IA-Presentaciones/` contiene las 3 charlas + `_recursos/
 |--------|-----------------|--------------|-------|------|
 | **1. Despertemos** | [[despertemos-que-nos-dejo-el-bus]] | `01-Despertemos-Que-Nos-Dejo-El-Bus/Despertemos_que_nos_dejo_el_bus_animada.pptx` | `libreto-presentacion-ia-consolidado.md` | Motivación + aplicación IA en TCS |
 | **2. Cerebros Digitales** | [[cerebros-digitales]] | `02-Cerebros-Digitales/Presentacion-Cerebros-Digitales-v3.pptx` | `guion-cerebros-digitales-v3.md` | Metodología + implementación |
-| **3. RAG** | [[rag-retrieval-augmented-generation]] | `03-RAG/Presentacion-RAG.pptx` | TBD | RAG + LLMs + contexto |
+| **3. RAG** | [[rag-retrieval-augmented-generation]] | `03-RAG/Presentacion-RAG-v1.pptx` | `guion-rag-v1.md` | RAG: arquitectura, ingesta, consulta, guardrails |
 
 ---
 
@@ -75,16 +75,24 @@ Subdirectorio: `Charlas-IA-Presentaciones/` contiene las 3 charlas + `_recursos/
 **Audiencia:** Desarrolladores, arquitectos, conocedores de Git.
 
 ### RAG (Retrieval-Augmented Generation)
-**Objetivo:** Explicar cómo conectar un cerebro digital con LLMs para respuestas contextuales.
+**Objetivo:** Explicar cómo conectar un cerebro digital con LLMs para respuestas contextuales, precisas y trazables.
 
 **Temas:**
-- Qué es RAG (vs. fine-tuning, vs. prompt engineering)
-- Pipeline: ingesta → almacenamiento → recuperación → generación
-- Casos de uso: Q&A sobre bases de conocimiento, asistentes contextuales
-- Herramientas: LangChain, embeddings, vector stores, APIs LLM
-- Integración: RAG + Cerebro Digital = conocimiento persistente + generación inteligente
+- Qué es RAG: 11 pasos de pipeline (ingesta, consulta, generación, guardrails)
+- Pipeline: Data Sources → Loader → Splitter → Embedding → Vector Store → Retriever → Reranker → Prompt Builder → LLM → Response + Citations
+- Arquitectura TCS: distiluse embeddings (local, 512 dims) + pgvector (PostgreSQL) + Gemini 1.5 Flash + n8n (orquestador)
+- Casos de uso: Q&A sobre ARKIA, precedentes CLD0014001, políticas internas, guías técnicas
+- Guardrails: Input, Output, Audit Log, Access Control
+- Ventajas vs. tradeoffs: precisión alta, actualización dinámica, trazabilidad, pero requiere infraestructura
 
-**Audiencia:** Desarrolladores, data scientists, equipos de IA/ML.
+**Demo en vivo:**
+- Flujo A (Ingesta): sube `demo-corpus.md` → chunking + embedding → indexa en pgvector
+- Flujo B (Consulta): pregunta libre → busca chunks similares → Gemini responde con fuentes
+- Test cases: 10 casos de prueba en `demo-qa.md` validando precisión, trazabilidad, completitud
+
+**Audiencia:** Desarrolladores, data scientists, equipos de IA/ML, arquitectos.
+
+**Estado:** ✅ Charla 3 completada — presentación, guion, demo workflows, corpus y test cases listos
 
 ---
 
