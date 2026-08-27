@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG — Consulta de Documentos</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #0b0f1a 0%, #1a2035 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+            height: 70vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #0b0f1a 0%, #1a2035 100%);
+            color: #fff;
+            padding: 20px;
+            border-bottom: 3px solid #26c6da;
+        }
+        
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 4px;
+        }
+        
+        .header p {
+            font-size: 13px;
+            opacity: 0.8;
+        }
+        
+        .chat-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .message {
+            display: flex;
+            gap: 10px;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        .message.user {
+            justify-content: flex-end;
+        }
+        
+        .message.assistant {
+            justify-content: flex-start;
+        }
+        
+        .message-bubble {
+            max-width: 70%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            line-height: 1.5;
+            font-size: 14px;
+        }
+        
+        .user .message-bubble {
+            background: #26c6da;
+            color: #fff;
+            border-bottom-right-radius: 2px;
+        }
+        
+        .assistant .message-bubble {
+            background: #f0f0f0;
+            color: #333;
+            border-bottom-left-radius: 2px;
+        }
+        
+        .source {
+            font-size: 12px;
+            color: #666;
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(0, 0, 0, 0.1);
+        }
+        
+        .assistant .source {
+            border-top-color: #ddd;
+            color: #888;
+        }
+        
+        .loading {
+            display: flex;
+            gap: 6px;
+            align-items: center;
+        }
+        
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #0b0f1a;
+            animation: pulse 1.4s infinite;
+        }
+        
+        .dot:nth-child(2) { animation-delay: 0.2s; }
+        .dot:nth-child(3) { animation-delay: 0.4s; }
+        
+        @keyframes pulse {
+            0%, 60%, 100% { opacity: 0.3; }
+            30% { opacity: 1; }
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .input-area {
+            padding: 15px 20px;
+            border-top: 1px solid #eee;
+            display: flex;
+            gap: 10px;
+        }
+        
+        input[type="text"] {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-family: inherit;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #26c6da;
+            box-shadow: 0 0 0 3px rgba(38, 198, 218, 0.1);
+        }
+        
+        input[type="text"]:disabled {
+            background: #f5f5f5;
+            cursor: not-allowed;
+        }
+        
+        button {
+            padding: 12px 20px;
+            background: #26c6da;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            font-weight: 600;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: #1ab0c7;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(38, 198, 218, 0.3);
+        }
+        
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .error-message {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 12px;
+            border-radius: 6px;
+            border: 1px solid #f5c6cb;
+            font-size: 13px;
+            margin: 0 20px;
+        }
+        
+        .info-box {
+            background: #f9f9f9;
+            border-left: 4px solid #26c6da;
+            padding: 15px;
+            margin: 20px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #666;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>💬 RAG — Consulta de Documentos</h1>
+            <p>Haz preguntas sobre el corpus indexado y obtén respuestas basadas en embeddings</p>
+        </div>
+        
+        <div class="chat-area" id="chat-area">
+            <div class="info-box">
+                <strong>ℹ️ Instrucciones:</strong>
+                <ul style="margin-left: 20px; margin-top: 8px;">
+                    <li>Haz preguntas sobre los temas de las 3 charlas (IA, Cerebros Digitales, RAG)</li>
+                    <li>El sistema buscará en el corpus indexado y te dará respuestas con fuentes</li>
+                    <li>Latencia esperada: 3-5 segundos</li>
+                </ul>
+            </div>
+        </div>
+        
+        <div class="input-area">
+            <input 
+                type="text" 
+                id="query-input" 
+                placeholder="Escribe tu pregunta aquí..."
+                autocomplete="off"
+            >
+            <button id="send-btn">Enviar</button>
+        </div>
+    </div>
+    
+    <script>
+        const chatArea = document.getElementById('chat-area');
+        const queryInput = document.getElementById('query-input');
+        const sendBtn = document.getElementById('send-btn');
+        
+        // URL del webhook Flujo B (cambiar según tu entorno)
+        const WEBHOOK_URL = 'https://n8n.gestorconsultoria.com.co/webhook/rag-consulta';
+        
+        // Auto-focus en input
+        queryInput.focus();
+        
+        // Enter para enviar
+        queryInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !sendBtn.disabled) {
+                send();
+            }
+        });
+        
+        sendBtn.addEventListener('click', send);
+        
+        async function send() {
+            const query = queryInput.value.trim();
+            
+            if (!query) return;
+            
+            // Mostrar mensaje del usuario
+            addMessage(query, 'user');
+            queryInput.value = '';
+            queryInput.disabled = true;
+            sendBtn.disabled = true;
+            
+            // Mostrar indicador de carga
+            const loadingId = `loading-${Date.now()}`;
+            addMessage('<div class="loading"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>', 'assistant', loadingId);
+            
+            try {
+                const response = await fetch(WEBHOOK_URL, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        query: query
+                    }),
+                    timeout: 30000
+                });
+                
+                const rawData = await response.json();
+                const data = Array.isArray(rawData) ? rawData[0] : rawData;
+                
+                // Remover indicador de carga
+                removeMessage(loadingId);
+                
+                if (response.ok && data.respuesta) {
+                    const source = data.fuentes ? `📌 Fuentes: ${data.fuentes}` : '';
+                    addMessage(
+                        `${data.respuesta}${source ? '<div class="source">' + source + '</div>' : ''}`,
+                        'assistant'
+                    );
+                } else {
+                    addMessage(`❌ Error: ${data.error || 'No se pudo procesar la consulta'}`, 'error');
+                }
+            } catch (error) {
+                removeMessage(loadingId);
+                addMessage(`❌ Error de conexión: ${error.message}`, 'error');
+            } finally {
+                queryInput.disabled = false;
+                sendBtn.disabled = false;
+                queryInput.focus();
+            }
+        }
+        
+        function addMessage(content, role, id = null) {
+            const div = document.createElement('div');
+            div.className = `message ${role}`;
+            if (id) div.id = id;
+            
+            const bubble = document.createElement('div');
+            bubble.className = 'message-bubble';
+            bubble.innerHTML = content;
+            
+            div.appendChild(bubble);
+            chatArea.appendChild(div);
+            chatArea.scrollTop = chatArea.scrollHeight;
+        }
+        
+        function removeMessage(id) {
+            const el = document.getElementById(id);
+            if (el) el.remove();
+        }
+    </script>
+</body>
+</html>

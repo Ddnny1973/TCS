@@ -1,0 +1,325 @@
+{
+  "name": "RAG — Flujo A: Ingesta Simplificado",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 📦 FASE DE INGESTA (offline)\nEjecuta una vez por documento o cuando el contenido cambia.\n\n**Pasos:** Formulario → Chunking → Embedding → pgvector",
+        "height": 100,
+        "width": 1864,
+        "color": 4
+      },
+      "id": "549c084b-694c-494c-bd0b-0d93ba064140",
+      "name": "Sticky Note — Fase Ingesta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 1–2**\nData Source + Loader\nEl usuario sube texto plano.\nEn producción: PDF, MD, API.",
+        "height": 140,
+        "width": 264,
+        "color": 6
+      },
+      "id": "fb755bfa-55ce-4cf0-848c-ce377d818734",
+      "name": "Sticky 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 3**\nText Splitter\n400 chars / chunk\n80 chars de overlap",
+        "height": 140,
+        "width": 180,
+        "color": 6
+      },
+      "id": "dd851829-d707-4744-8636-388a4ce43726",
+      "name": "Sticky 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 4**\nEmbedding Model\ndistiluse-base-multilingual\n512 dimensiones — local",
+        "height": 140,
+        "width": 212,
+        "color": 6
+      },
+      "id": "e88a9b3a-ad3e-45f9-871b-10577c2fda80",
+      "name": "Sticky 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 5**\nVector Store\nINSERT en pgvector\ncontent + embedding + metadata",
+        "height": 140,
+        "width": 228,
+        "color": 6
+      },
+      "id": "f4c975f7-4c0c-474a-adef-96a6de4b9f56",
+      "name": "Sticky 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-ingesta",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "11189c0d-ca0d-439f-ad1e-32df2e032986",
+      "name": "Webhook Ingesta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        320
+      ],
+      "webhookId": "8bf71fc0-7893-47b3-b429-ca997e64ecdc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extraer datos del webhook\nconst body = $input.first().json.body;\nconst fuente = body.source || 'documento';\nconst contenido = body.content || '';\n\nif (!contenido || contenido.length < 10) {\n  throw new Error('Contenido vacío o muy corto');\n}\n\nreturn [{\n  json: {\n    fuente,\n    contenido\n  }\n}];"
+      },
+      "id": "d5058615-ada5-4700-9f89-398254dad0c6",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const contenido = $input.first().json.contenido;\nconst fuente = $input.first().json.fuente;\n\nconst CHUNK_SIZE = 400;\nconst OVERLAP = 80;\n\nconst chunks = [];\nlet i = 0, idx = 0;\n\nwhile (i < contenido.length) {\n  const chunk = contenido.slice(i, i + CHUNK_SIZE).trim();\n  if (chunk.length > 20) {\n    chunks.push({\n      text: chunk,\n      source: fuente,\n      chunk_index: idx,\n      char_start: i,\n      char_end: Math.min(i + CHUNK_SIZE, contenido.length)\n    });\n    idx++;\n  }\n  i += CHUNK_SIZE - OVERLAP;\n}\n\nreturn chunks.map(c => ({ json: c }));"
+      },
+      "id": "bdd43b27-99bf-48a5-bc14-b5dfa50a7d29",
+      "name": "✂️ Chunking con Overlap",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ocr:5000/embed",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f99c9617-d5f1-4917-9793-660a14f3395b",
+      "name": "🔢 Embedding (distiluse local - ocr:5000)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        592,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const chunk = $('✂️ Chunking con Overlap').item.json;\nconst emb = $json.embedding;\n\nreturn {\n  json: {\n    text: chunk.text,\n    source: chunk.source,\n    chunk_index: chunk.chunk_index,\n    embedding_str: JSON.stringify(emb),\n    dims: emb.length\n  }\n};"
+      },
+      "id": "5d14e944-9d79-486d-bb1d-a52ff63fdd8f",
+      "name": "🔗 Merge Chunk + Vector",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO rag_documents (content, embedding, source, chunk_index)\nVALUES ('{{ $json.text }}', '{{ $json.embedding_str }}'::vector, '{{ $json.source }}', {{ $json.chunk_index }})\nRETURNING id, source, chunk_index;",
+        "options": {}
+      },
+      "id": "c404d594-7337-4c79-82d2-44ceb09e8480",
+      "name": "🗄️ INSERT en pgvector",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1168,
+        320
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "qLgt1VI4wYoyrWE8",
+          "name": "Postgres PgVector"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst chunks_inserted = items.length;\nconst source = items[0]?.json?.source || 'documento';\n\nreturn {\n  json: {\n    status: \"ok\",\n    chunks_inserted: chunks_inserted,\n    mensaje: `✅ ${chunks_inserted} chunks indexados de \"${source}\"`\n  }\n};"
+      },
+      "id": "f2807004-022e-4b15-8f38-077c352d91ff",
+      "name": "📊 Resumen de Ingesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        320
+      ]
+    }
+  ],
+  "pinData": {
+    "Webhook Ingesta": [
+      {
+        "json": {
+          "headers": {
+            "connection": "close",
+            "host": "n8n.gestorconsultoria.com.co",
+            "x-real-ip": "201.233.11.223",
+            "x-forwarded-for": "201.233.11.223",
+            "x-forwarded-proto": "https",
+            "content-length": "8159",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Code/1.135.0 Chrome/148.0.7778.280 Electron/42.8.1 Safari/537.36",
+            "sec-ch-ua": "\"Not/A)Brand\";v=\"99\", \"Chromium\";v=\"148\"",
+            "content-type": "application/json",
+            "sec-ch-ua-mobile": "?0",
+            "accept": "*/*",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-dest": "empty",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "accept-language": "en-US",
+            "priority": "u=1, i"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "source": "demo",
+            "content": "# Corpus de Demo — Trilogía Charlas IA TCS\n\nContenido consolidado de las 3 charlas para demostración del pipeline RAG.\n\n---\n\n## Charla 1: Despertemos, que nos dejó el bus\n\n### Mi forma de usar IA en el día a día\n\nUso tres herramientas principales en mi trabajo diario:\n\n**GitHub Copilot en VS Code** es mi asistente de código. Sirve para autocompletado inteligente, generación de boilerplate y refactoring. La ventaja es que funciona sin salir del editor.\n\n**ChatGPT en el navegador** lo uso para búsqueda de precedentes, análisis de logs y generación de documentación. Tiene buen contexto de entrenamiento hasta junio 2024.\n\n**Claude a través de Claude Web** es mi favorito para análisis complejos. Soporta más contexto que GPT-4 y es mejor con código Glue/Spark.\n\n### Limitaciones en TCS y cómo sortearlas\n\nEl banco bloqueó acceso directo a ChatGPT por proxy corporativo. La solución fue usar:\n\n- Navegadores alternativos: Firefox sin VPN corporativa en redes abiertas\n- APIs públicas con acceso MCP local: documentación interna indexada localmente\n- Herramientas open-source: Ollama en PC personal para LLMs sin dependencia cloud\n\n### Casos de uso reales\n\n**Búsqueda de precedentes**: \"¿Hay algún job de Glue que procese CSV con columnas dinámicas?\" → ChatGPT devuelve arquitecturas comunes + patrón PySpark que he usado.\n\n**Análisis de logs**: Copiar error de CloudWatch → pegar en Claude → obtener diagnóstico + sugerencias de fix.\n\n**Generación de documentación**: Prompt: \"Documenta este archivo Terraform como si lo leyera alguien nuevo en infraestructura\" → Claude genera guía legible.\n\n### El contexto es crítico\n\nEl límite real no es la capacidad del LLM sino la capacidad de recordar contexto. Cada conversación nueva empieza de cero. Si le pregunto al LLM \"¿cuál es el cliente ID en ARKIA?\" una segunda vez, no se acuerda de la respuesta anterior.\n\nEsto lleva a repetir contexto constantemente: describir la arquitectura, el modelo de datos, las restricciones. El desperdicio de tiempo es exponencial con proyectos complejos.\n\n---\n\n## Charla 2: Cerebros Digitales\n\n### Qué es un Cerebro Digital\n\nUn cerebro digital es una **base de conocimiento estructurada en Markdown, versionada con Git**.\n\nNo es Confluence, no es Obsidian en la nube, no es RAG puro. Es un **grafo de conocimiento explícito** donde cada archivo representa un concepto y los enlaces (wikilinks) conectan conceptos relacionados.\n\n**Diferencia con RAG tradicional:**\n- RAG: búsqueda semántica (embeddings) + generación\n- Cerebro Digital: búsqueda determinista (grafo de enlaces) + generación\n- Híbrido (lo ideal): ambos — determinista para precisión, semántico para flexibilidad\n\n### Metodología: estructura estándar\n\n```\ndocs/brain/\n  _index.md          ← Hub central del cerebro\n  arquitectura.md    ← Concepto 1\n  componentes.md     ← Concepto 2\n  procesos.md        ← Concepto 3\n  decisiones.md      ← Concepto 4\n```\n\n**Frontmatter obligatorio (YAML):**\n```yaml\n---\ntitle: \"Arquitectura ARKIA\"\ntype: core\ntags: [arkia, infraestructura, componentes]\nrelated:\n  - \"[[componentes]]\"\n  - \"[[api-gateway]]\"\nupdated: 2026-08-26\nowner: EQUIPO\n---\n```\n\n### Ventajas del Cerebro Digital\n\n**Determinismo**: No depende de embeddings fuzzy. Dos archivos están relacionados si hay un wikilink explícito.\n\n**Trazabilidad**: Sabes exactamente de dónde proviene cada información. Git te da el historial completo.\n\n**Escalabilidad**: Un Cerebro Digital con 500 conceptos sigue siendo eficiente. Los embeddings tradicionales se degradan con corpus grandes.\n\n**Actualización sin re-indexación**: Si cambias un documento, los cambios están disponibles inmediatamente en el próximo pull. No necesitas reentrenar modelos.\n\n### Ciclo de vida de un concepto\n\n1. **Ideación**: Surge un tema nuevo (ej: \"cómo funciona el Glue job de plexorevision\")\n2. **Documentación**: Se crea `plexorevision.md` con frontmatter + contenido\n3. **Linkeo**: Se agrega `[[plexorevision]]` en archivos relacionados (`cloudcenter.md`, `jobs-batch.md`)\n4. **PR + Revisión**: El cambio pasa por code review (humano + Copilot)\n5. **Merge**: El documento vive en `trunk`\n6. **Consumo**: El LLM puede acceder a `plexorevision.md` en consultas relevantes\n\n---\n\n## Charla 3: RAG (Retrieval-Augmented Generation)\n\n### El problema sin RAG\n\n```\nUsuario: \"¿Cuál es la arquitectura de ARKIA?\"\nLLM sin contexto: \"ARKIA es un sistema que típicamente usa microservicios...\"\n                   (respuesta genérica, potencialmente incorrecta)\n```\n\nCon RAG:\n```\nUsuario: \"¿Cuál es la arquitectura de ARKIA?\"\nSistema:\n  1. Busca: \"qué documento menciona ARKIA?\"\n  2. Recupera: docs/brain/arkia-vision.md (90% similitud)\n  3. Pasa al LLM: \"Contexto: [contenido de arkia-vision.md]. Pregunta: ¿cuál es...\"\n  4. LLM genera: \"Según la documentación, ARKIA usa...\" (preciso + trazable)\n```\n\n### Pipeline RAG: 11 pasos\n\n**Fase de Ingesta (offline):**\n1. **Data Sources**: archivos Markdown, PDFs, APIs\n2. **Document Loader**: extrae texto limpio\n3. **Text Splitter**: divide en chunks de ~512 tokens con overlap de 80 tokens\n4. **Embedding Model**: convierte cada chunk a vector 512-dimensional (distiluse-base-multilingual)\n5. **Vector Store**: almacena vector + contenido + metadata en pgvector\n\n**Fase de Consulta (online):**\n6. **Query Encoder**: pregunta del usuario → vector (MISMO modelo que paso 4)\n7. **Retriever**: similitud coseno busca top-5 chunks más cercanos\n8. **Reranker** (opcional): cross-encoder re-evalúa chunks en par (más preciso, más costo)\n9. **Prompt Builder**: arma [sistema] + [chunks] + [pregunta]\n10. **LLM**: genera respuesta (Claude, GPT-4, Gemini)\n11. **Response + Citations**: respuesta con referencias a las fuentes\n\n### Guardrails (capa transversal)\n\n- **Input Guardrails**: filtrar queries dañinas, PII o fuera de scope\n- **Output Guardrails**: validar respuesta anclada en docs (anti-alucinación)\n- **Audit Log**: trazabilidad de qué se preguntó y qué documentos se usaron\n- **Access Control**: quién puede consultar qué base de conocimiento\n\n### Componentes de la arquitectura RAG en TCS\n\n**Modelo de Embeddings**: distiluse-base-multilingual-cased-v2 (512 dims, local, sin costo de API)\n\n**Vector Store**: PostgreSQL con extensión pgvector (está en Hetzner, no depende de servicios cloud)\n\n**LLM Generativo**: Gemini 1.5 Flash (free tier, suficiente para la mayoría de consultas)\n\n**Orquestador**: n8n en Hetzner (visual, sin código, fácil de iterar)\n\n### Cuándo usar RAG\n\n**Usar RAG cuando:**\n- Tienes documentación interna que cambia frecuentemente\n- El conocimiento es específico de tu dominio (ARKIA, CLD0014001, procesos internos)\n- Necesitas trazabilidad: mostrar fuentes\n- El corpus es grande (>10 MB de documentación)\n\n**No usar RAG cuando:**\n- La pregunta es genérica (\"cómo se hace un for loop en Python\")\n- El LLM base ya sabe la respuesta (knowledge cutoff post-training)\n- El problema es generación creativa, no recuperación\n\n### Ventajas y tradeoffs de RAG\n\n| Aspecto | Ventaja | Desventaja |\n|---|---|---|\n| **Precisión** | Alto (con buena recuperación) | Depende de calidad de docs |\n| **Costo** | Bajo si es local | Alto si usas APIs cloud |\n| **Actualización** | Instantánea (sin re-indexación) | Sincronización con LLM knowledge cutoff |\n| **Mantenimiento** | Docs versionadas en Git | Necesita sincronización |\n| **Escalabilidad** | Excelente (millones de docs) | Gestión de índices compleja |\n| **Trazabilidad** | Excelente (referencias claras) | LLM puede alucinar fuera del contexto |\n\n---\n\n## Integración Trilogía\n\n1. **Charla 1 (Despertemos)**: Motivación + contexto del problema\n2. **Charla 2 (Cerebros Digitales)**: Solución: estructura el conocimiento\n3. **Charla 3 (RAG)**: Conexión: consulta el conocimiento como si tuviera contexto\n\nEl flow completo: Inspiración → Organización → Aplicación"
+          },
+          "webhookUrl": "https://n8n.gestorconsultoria.com.co/webhook/rag-ingesta",
+          "executionMode": "production"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Webhook Ingesta": {
+      "main": [
+        [
+          {
+            "node": "Parse Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Input": {
+      "main": [
+        [
+          {
+            "node": "✂️ Chunking con Overlap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✂️ Chunking con Overlap": {
+      "main": [
+        [
+          {
+            "node": "🔢 Embedding (distiluse local - ocr:5000)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔢 Embedding (distiluse local - ocr:5000)": {
+      "main": [
+        [
+          {
+            "node": "🔗 Merge Chunk + Vector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔗 Merge Chunk + Vector": {
+      "main": [
+        [
+          {
+            "node": "🗄️ INSERT en pgvector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🗄️ INSERT en pgvector": {
+      "main": [
+        [
+          {
+            "node": "📊 Resumen de Ingesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Resumen de Ingesta": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "1c2c9322-cd25-4d40-a6d0-18ba2b6d9a45",
+  "meta": {
+    "instanceId": "6471357be079e574ad4f9e3ce2e07a9201267c14e828bbf21e10ed02ba0644ee"
+  },
+  "nodeGroups": [],
+  "id": "aUQvc5gDHjqFhQA2",
+  "tags": []
+}

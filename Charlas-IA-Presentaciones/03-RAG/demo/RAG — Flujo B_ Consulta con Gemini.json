@@ -1,0 +1,386 @@
+{
+  "name": "RAG — Flujo B: Consulta con Gemini",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 🔍 FASE DE CONSULTA (online — cada vez que el usuario pregunta)\n\n**Pasos:** Pregunta → Embed query → Búsqueda coseno → Prompt → Gemini → Respuesta con fuentes",
+        "height": 100,
+        "width": 2156,
+        "color": 5
+      },
+      "id": "b2f788a9-48d0-47e3-9b8b-37a7ae22d360",
+      "name": "Sticky Note — Fase Consulta",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 6**\nQuery Encoder\nMISMO modelo que ingesta.\nCambiar modelo = reindexar todo.",
+        "height": 140,
+        "width": 318,
+        "color": 3
+      },
+      "id": "c71f57e2-2b57-401b-a064-25ac73672e5d",
+      "name": "Sticky Q1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        176,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 7**\nRetriever\nSimilitud coseno (<=>)\ntop-k = 5 chunks",
+        "height": 140,
+        "width": 190,
+        "color": 3
+      },
+      "id": "7890f6ce-8914-4b94-88c6-35ef687d0dd0",
+      "name": "Sticky Q2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        688,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 9**\nPrompt Builder\nSistema + Contexto (chunks)\n+ Pregunta del usuario",
+        "height": 140,
+        "width": 270,
+        "color": 3
+      },
+      "id": "2ed404ba-5fcc-4276-94bc-b8ccfc563173",
+      "name": "Sticky Q3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        928,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 10**\nLLM — Gemini Flash\nRecién aquí entra el modelo\ngenerativo. No antes.",
+        "height": 140,
+        "width": 286,
+        "color": 3
+      },
+      "id": "36b6677e-479b-468e-aa0a-e262c449af26",
+      "name": "Sticky Q4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "content": "**Paso 11**\nResponse + Citations\nRespuesta + fuentes\ntrazables al chunk original",
+        "height": 140,
+        "width": 190,
+        "color": 3
+      },
+      "id": "82365362-bf06-4b41-852a-7d21900a3006",
+      "name": "Sticky Q5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1872,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ocr:5000/embed",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.body.query }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b8d0bcc3-563e-4293-a993-eb4f1191b27f",
+      "name": "🔢 Embed Query (mismo modelo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        288,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const pregunta = $('Webhook consulta').first().json.body.query;\nconst topK = 5;\nconst embedding_str = JSON.stringify($json.embedding);\nreturn {\n  json: {\n    pregunta,\n    topK,\n    embedding_str\n  }\n};"
+      },
+      "id": "7a889e1d-9b27-4ca2-aa4b-060ad13484dd",
+      "name": "🔧 Preparar Vector Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  id,\n  source,\n  chunk_index,\n  content,\n  ROUND((1 - (embedding <=> '{{ $json.embedding_str }}'::vector))::numeric, 4) AS similitud\nFROM rag_documents\nORDER BY embedding <=> '{{ $json.embedding_str }}'::vector\nLIMIT {{ $json.topK }};",
+        "options": {}
+      },
+      "id": "7f741c17-ca14-4a41-a274-64afb5121257",
+      "name": "🔍 Retriever (similitud coseno)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        720,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "qLgt1VI4wYoyrWE8",
+          "name": "Postgres PgVector"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── PASO 9: Prompt Builder ────────────────────────────────\n// Combina los chunks recuperados con la pregunta del usuario\n// para construir el prompt que va al LLM.\n\nconst chunks   = $input.all();\nconst pregunta = $('🔧 Preparar Vector Query').first().json.pregunta;\n\n// Armar bloque de contexto con fuentes\nconst contexto = chunks\n  .map((c, i) => {\n    const { source, chunk_index, content, similitud } = c.json;\n    return `[Fuente ${i+1}: ${source}, chunk ${chunk_index}, similitud: ${similitud}]\\n${content}`;\n  })\n  .join('\\n\\n---\\n\\n');\n\nconst fuentes = chunks.map(c =>\n  `${c.json.source} (chunk ${c.json.chunk_index}, sim: ${c.json.similitud})`\n);\n\nconst prompt = `Eres un asistente que responde preguntas basándote ÚNICAMENTE en el contexto proporcionado.\nSi la respuesta no está en el contexto, di explícitamente que no tienes esa información.\nCita siempre la fuente de donde proviene cada afirmación.\n\n=== CONTEXTO RECUPERADO ===\n${contexto}\n\n=== PREGUNTA ===\n${pregunta}\n\n=== RESPUESTA ===`;\n\nreturn [{\n  json: {\n    pregunta,\n    prompt,\n    fuentes,\n    chunks_count: chunks.length\n  }\n}];"
+      },
+      "id": "0e3a071c-fe7a-4193-b239-2e57a67d91c8",
+      "name": "📝 Prompt Builder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extraer respuesta de Gemini y agregar fuentes\nconst geminiResponse = $json;\nconst promptData     = $('📝 Prompt Builder').item.json;\nconst respuesta = geminiResponse?.content?.parts?.[0]?.text\n  ?? 'Error: no se pudo obtener respuesta de Gemini';\nreturn [{\n  json: {\n    pregunta:      promptData.pregunta,\n    respuesta,\n    fuentes:       promptData.fuentes,\n    chunks_usados: promptData.chunks_count\n  }\n}];"
+      },
+      "id": "dc170382-244d-429b-960f-b3b1a986a138",
+      "name": "📋 Parsear Respuesta + Fuentes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "dd83d0f8-7cec-4d13-85d3-95d1da8f7303",
+      "name": "✅ Respuesta Final",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1936,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-consulta",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "6bc12fce-9e2e-4df6-9904-bec531184d93",
+      "name": "Webhook consulta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        304
+      ],
+      "webhookId": "8bf71fc0-7893-47b3-b429-ca997e64ecdc"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}\\n\\n{{ $json.pregunta }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1312,
+        304
+      ],
+      "id": "664f0c1f-74e9-4f7e-bef7-6afe09604a9d",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "zkhgQYDVTHAgW4fw",
+          "name": "Google Gemini(PaLM) ddny73"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Webhook consulta": [
+      {
+        "json": {
+          "headers": {
+            "connection": "close",
+            "host": "n8n.gestorconsultoria.com.co",
+            "x-real-ip": "201.233.11.223",
+            "x-forwarded-for": "201.233.11.223",
+            "x-forwarded-proto": "https",
+            "content-length": "56",
+            "sec-ch-ua-platform": "\"Windows\"",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Code/1.135.0 Chrome/148.0.7778.280 Electron/42.8.1 Safari/537.36",
+            "sec-ch-ua": "\"Not/A)Brand\";v=\"99\", \"Chromium\";v=\"148\"",
+            "content-type": "application/json",
+            "sec-ch-ua-mobile": "?0",
+            "accept": "*/*",
+            "sec-fetch-site": "cross-site",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-dest": "empty",
+            "accept-encoding": "gzip, deflate, br, zstd",
+            "accept-language": "en-US",
+            "priority": "u=1, i"
+          },
+          "params": {},
+          "query": {},
+          "body": {
+            "query": "¿Cuáles son los 11 pasos del pipeline RAG?"
+          },
+          "webhookUrl": "https://n8n.gestorconsultoria.com.co/webhook/rag-consulta",
+          "executionMode": "production"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "🔢 Embed Query (mismo modelo)": {
+      "main": [
+        [
+          {
+            "node": "🔧 Preparar Vector Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔧 Preparar Vector Query": {
+      "main": [
+        [
+          {
+            "node": "🔍 Retriever (similitud coseno)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔍 Retriever (similitud coseno)": {
+      "main": [
+        [
+          {
+            "node": "📝 Prompt Builder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Prompt Builder": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 Parsear Respuesta + Fuentes": {
+      "main": [
+        [
+          {
+            "node": "✅ Respuesta Final",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ Respuesta Final": {
+      "main": [
+        []
+      ]
+    },
+    "Webhook consulta": {
+      "main": [
+        [
+          {
+            "node": "🔢 Embed Query (mismo modelo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "📋 Parsear Respuesta + Fuentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6e6ca600-f1f7-4c63-924a-6b7bb3776188",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6471357be079e574ad4f9e3ce2e07a9201267c14e828bbf21e10ed02ba0644ee"
+  },
+  "nodeGroups": [],
+  "id": "YCrWZkrBpnfsrV0C",
+  "tags": []
+}

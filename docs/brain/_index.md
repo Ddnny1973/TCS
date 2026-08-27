@@ -9,7 +9,7 @@ related:
   - "[[cerebros-digitales]]"
   - "[[rag-retrieval-augmented-generation]]"
   - "C:/Users/EQUIPO/Mi unidad/ReposPersonal/Conocimiento/docs/brain/_index.md"
-updated: 2026-08-26
+updated: 2026-08-27
 owner: EQUIPO (Arquitecto IA, TCS)
 ---
 
@@ -45,7 +45,37 @@ Subdirectorio: `Charlas-IA-Presentaciones/` contiene las 3 charlas + `_recursos/
 |--------|-----------------|--------------|-------|------|
 | **1. Despertemos** | [[despertemos-que-nos-dejo-el-bus]] | `01-Despertemos-Que-Nos-Dejo-El-Bus/Despertemos_que_nos_dejo_el_bus_animada.pptx` | `libreto-presentacion-ia-consolidado.md` | Motivación + aplicación IA en TCS |
 | **2. Cerebros Digitales** | [[cerebros-digitales]] | `02-Cerebros-Digitales/Presentacion-Cerebros-Digitales-v3.pptx` | `guion-cerebros-digitales-v3.md` | Metodología + implementación |
-| **3. RAG** | [[rag-retrieval-augmented-generation]] | `03-RAG/Presentacion-RAG-v1.pptx` | `guion-rag-v1.md` | RAG: arquitectura, ingesta, consulta, guardrails |
+| **3. RAG** | [[rag-retrieval-augmented-generation]] | `03-RAG/Presentacion-RAG-v1.pptx` ✅ | `guion-rag-v1.md` ✅ | RAG: arquitectura, ingesta, consulta, guardrails |
+
+---
+
+## Estado de Charla 3 (RAG) — Sesión 2026-08-27
+
+### ✅ Completado
+- **Presentación:** `Presentacion-RAG-v1.pptx` (10 slides, visual bugs fixed)
+- **Guión:** `guion-rag-v1.md` (45 min, single-bullet format, speaker notes)
+- **Corpus demo:** `demo-corpus.md` (4 KB, 25 chunks ingested & indexed in pgvector)
+- **Ingestion Pipeline (Flujo A):** `flujo-a-rag-ingesta-v2.json` (✅ WORKING — 25/25 chunks verified)
+  - End-to-end: Webhook → Parse → Chunk (400 chars, 80-char overlap) → Embed (ocr:5000) → pgvector INSERT
+  - Fixes applied: Array wrapping, SQL type casting, timeout extended to 120s
+- **Ingestion UI:** `formulario-ingesta.html` (✅ WORKING — tested with demo-corpus.md)
+- **Query UI (Frontend):** `formulario-consulta.html` (✅ COMPLETE — chat interface ready)
+- **Test Cases:** `demo-qa.md` (10 cases defined, awaiting Flujo B)
+- **Database Setup:** `setup-pgvector.sql` (✅ EXECUTED — schema, HNSW index, debug view)
+
+### 🔧 In Progress / Debugging
+- **Query Pipeline (Flujo B):** `flujo-b-rag-consulta.json`
+  - **Status:** 80% complete, critical data flow issue
+  - **Blocker:** Query field lost between "Embed Query" (returns only embedding) and "Preparar Vector Query" (needs query for prompt builder)
+  - **Error:** `TypeError: Cannot read properties of undefined (reading 'query')`
+  - **Next fix:** Modify Embed Query HTTP node to preserve query in output alongside embedding
+  - **Architecture:** Webhook → Parse Query → Embed Query → Prep Vector → pgvector cosine search (top-5) → Prompt Builder + Gemini → Summary (response + sources)
+
+### 📋 Pending Validation
+- Execute all 10 demo-qa.md test cases once Flujo B fixed
+- Verify source attribution in chat responses
+- Measure query latency (<5s requirement)
+- End-to-end rehearsal with live demo
 
 ---
 
@@ -140,13 +170,17 @@ Resultado: Empleado equipado para construir su propio sistema de contexto IA
 - [x] Crear README maestro
 - [x] Inicializar repo git + push a GitHub
 - [x] Crear cerebro digital (este archivo)
-- [ ] Completar charla 3 (RAG) con contenido
-- [ ] Ensayar presentaciones
+- [x] Completar charla 3 (RAG) con contenido — Presentación + Guión + Demo Workflows + Corpus
+- [x] Crear infraestructura de demo: pgvector + n8n workflows + HTML forms
+- [x] Flujo A (Ingestion) funcional y probado ✅
+- [ ] Flujo B (Query) — Fix data flow issue and test ✅
+- [ ] Ejecutar 10 test cases de demo-qa.md
+- [ ] Ensayar presentaciones con demo en vivo
 - [ ] Recopilar feedback del auditorio
 - [ ] Iterar sobre contenido
 
 ---
 
-**Última actualización:** 2026-08-26  
+**Última actualización:** 2026-08-27  
 **Responsable:** EQUIPO  
-**Estado:** En construcción
+**Estado:** Charla 3 completada; Q&A demo awaiting Flujo B fix
