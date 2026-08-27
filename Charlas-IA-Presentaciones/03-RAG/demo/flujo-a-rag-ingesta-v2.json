@@ -1,0 +1,132 @@
+{
+  "name": "RAG — Flujo A: Ingesta Simplificado",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-ingesta",
+        "authentication": "none"
+      },
+      "id": "webhook-ingesta",
+      "name": "Webhook Ingesta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extraer datos del webhook\nconst body = $input.first().json.body;\nconst fuente = body.source || 'documento';\nconst contenido = body.content || '';\n\nif (!contenido || contenido.length < 10) {\n  throw new Error('Contenido vacío o muy corto');\n}\n\nreturn [{\n  json: {\n    fuente,\n    contenido\n  }\n}];"
+      },
+      "id": "parse-input",
+      "name": "Parse Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [300, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const contenido = $input.first().json.contenido;\nconst fuente = $input.first().json.fuente;\n\nconst CHUNK_SIZE = 400;\nconst OVERLAP = 80;\n\nconst chunks = [];\nlet i = 0, idx = 0;\n\nwhile (i < contenido.length) {\n  const chunk = contenido.slice(i, i + CHUNK_SIZE).trim();\n  if (chunk.length > 20) {\n    chunks.push({\n      text: chunk,\n      source: fuente,\n      chunk_index: idx,\n      char_start: i,\n      char_end: Math.min(i + CHUNK_SIZE, contenido.length)\n    });\n    idx++;\n  }\n  i += CHUNK_SIZE - OVERLAP;\n}\n\nreturn chunks.map(c => ({ json: c }));"
+      },
+      "id": "chunking",
+      "name": "Chunking",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ocr:5000/embed",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "text",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        }
+      },
+      "id": "embed",
+      "name": "Embedding (ocr:5000)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunk = $('Chunking').item.json;\nconst emb = $json.embedding;\n\nreturn [{\n  json: {\n    text: chunk.text,\n    source: chunk.source,\n    chunk_index: chunk.chunk_index,\n    embedding_str: JSON.stringify(emb),\n    dims: emb.length\n  }\n}];"
+      },
+      "id": "merge-chunk-vector",
+      "name": "Merge Chunk + Vector",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO rag_documents (content, embedding, source, chunk_index)\nVALUES ($1, $2::vector, $3, $4)\nRETURNING id, source, chunk_index;",
+        "additionalFields": {
+          "queryParams": "={{ [$json.text, $json.embedding_str, $json.source, $json.chunk_index] }}"
+        }
+      },
+      "id": "insert-pgvector",
+      "name": "INSERT pgvector",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, 300],
+      "credentials": {
+        "postgres": "pgvector-credential"
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inserted = $input.all().length;\nreturn [{\n  json: {\n    status: 'ok',\n    chunks_inserted: inserted,\n    mensaje: `✅ ${inserted} chunks indexados`\n  }\n}];"
+      },
+      "id": "summary",
+      "name": "Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1500, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Ingesta": {
+      "main": [[{"node": "Parse Input", "type": "main", "index": 0}]]
+    },
+    "Parse Input": {
+      "main": [[{"node": "Chunking", "type": "main", "index": 0}]]
+    },
+    "Chunking": {
+      "main": [[{"node": "Embedding (ocr:5000)", "type": "main", "index": 0}]]
+    },
+    "Embedding (ocr:5000)": {
+      "main": [[{"node": "Merge Chunk + Vector", "type": "main", "index": 0}]]
+    },
+    "Merge Chunk + Vector": {
+      "main": [[{"node": "INSERT pgvector", "type": "main", "index": 0}]]
+    },
+    "INSERT pgvector": {
+      "main": [[{"node": "Summary", "type": "main", "index": 0}]]
+    },
+    "Summary": {
+      "main": [[{"node": "Respond", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
